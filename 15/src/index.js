@@ -36,12 +36,12 @@ const sketch = ({ context, canvas, width, height }) => {
     enableRotation: false,
     color: 0xffffff,
     metalness: 0,
-    roughness: 0.2,
+    roughness: 0.58,
     transmission: 1,
     ior: 1.5,
     reflectivity: 0.5,
     thickness: 2.5,
-    envMapIntensity: 1.5,
+    envMapIntensity: 2.7,
     clearcoat: 1,
     clearcoatRoughness: 0.1,
     normalScale: 0.3,
@@ -60,11 +60,15 @@ const sketch = ({ context, canvas, width, height }) => {
   const renderer = new THREE.WebGLRenderer({
     context,
     antialias: false,
+    alpha: true,
   });
   renderer.setClearColor(0x1f1e1c, 1);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1;
+  renderer.outputEncoding = THREE.sRGBEncoding;
 
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
-  camera.position.set(0, 0, 5);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1000);
+  camera.position.set(0, 1, 120);
 
   const controls = new THREE.OrbitControls(camera, canvas);
   controls.enabled = !options.enableSwoopingCamera;
@@ -76,7 +80,7 @@ const sketch = ({ context, canvas, width, height }) => {
     new THREE.Vector2(width, height),
     options.bloomStrength,
     options.bloomRadius,
-    options.bloomThreshold
+    options.bloomThreshold,
   );
 
   const composer = new THREE.EffectComposer(renderer);
@@ -89,17 +93,24 @@ const sketch = ({ context, canvas, width, height }) => {
   const textureLoader = new THREE.TextureLoader();
 
   const bgTexture = textureLoader.load("src/texture.jpg");
-  const bgGeometry = new THREE.PlaneGeometry(5, 5);
+  const bgGeometry = new THREE.PlaneGeometry(50, 50);
   const bgMaterial = new THREE.MeshBasicMaterial({ map: bgTexture });
   const bgMesh = new THREE.Mesh(bgGeometry, bgMaterial);
-  bgMesh.position.set(0, 0, -1);
+  bgMesh.position.set(0, 0, -5);
   scene.add(bgMesh);
 
   const hdrEquirect = new THREE.RGBELoader().load(
     "src/empty_warehouse_01_2k.hdr",
     () => {
       hdrEquirect.mapping = THREE.EquirectangularReflectionMapping;
-    }
+      material.envMap = hdrEquirect;
+      material.needsUpdate = true;
+      console.log("HDR environment map loaded successfully");
+    },
+    undefined,
+    (err) => {
+      console.error("Failed to load HDR:", err);
+    },
   );
 
   const normalMapTexture = textureLoader.load("src/normal.jpg");
@@ -109,6 +120,7 @@ const sketch = ({ context, canvas, width, height }) => {
 
   const material = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
+    side: THREE.DoubleSide,
     metalness: options.metalness,
     roughness: options.roughness,
     transmission: options.transmission,
@@ -128,29 +140,83 @@ const sketch = ({ context, canvas, width, height }) => {
   });
 
   let mesh = null;
+  let natashaModel = null;
 
-  // Load dragon GLTF model
-  new THREE.GLTFLoader().load("src/dragon.glb", (gltf) => {
-    const dragon = gltf.scene.children.find((mesh) => mesh.name === "Dragon");
+  // Load frosted mask GLB - apply glass material
+  new THREE.GLTFLoader().load(
+    "src/Natasha_mask_frosted.glb",
+    (gltf) => {
+      let sourceMesh = null;
+      gltf.scene.traverse((child) => {
+        if (child.isMesh && child.geometry && !sourceMesh) {
+          sourceMesh = child;
+        }
+      });
+      if (!sourceMesh) {
+        console.error("No mesh found in frosted GLB");
+        return;
+      }
 
-    // Just copy the geometry from the loaded model
-    const geometry = dragon.geometry.clone();
+      const geometry = sourceMesh.geometry.clone();
 
-    // Adjust geometry to suit our scene
-    geometry.rotateX(Math.PI / 2);
-    geometry.translate(0, -4, 0);
+      // Ensure geometry has normals for proper lighting
+      if (!geometry.attributes.normal) {
+        geometry.computeVertexNormals();
+      }
+      geometry.clearGroups();
+      mesh = new THREE.Mesh(geometry, material);
+      mesh.position.z = 1.5;
+      scene.add(mesh);
+      console.log("Frosted mask mesh created and added to scene", mesh);
+      console.log("Material settings:", {
+        transmission: material.transmission,
+        roughness: material.roughness,
+        clearcoat: material.clearcoat,
+        envMapIntensity: material.envMapIntensity,
+      });
 
-    // Create a new mesh and place it in the scene
-    mesh = new THREE.Mesh(geometry, material);
-    mesh.scale.set(0.25, 0.25, 0.25);
-    scene.add(mesh);
+      // Discard the loaded model
+      gltf.scene.traverse((child) => {
+        if (child.isMesh) {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) {
+              child.material.forEach((mat) => mat.dispose());
+            } else {
+              child.material.dispose();
+            }
+          }
+        }
+      });
+    },
+    undefined,
+    (err) => {
+      console.error("Failed to load Natasha_mask_frosted.glb", err);
+    },
+  );
 
-    // Discard the loaded model
-    gltf.scene.children.forEach((child) => {
-      child.geometry.dispose();
-      child.material.dispose();
-    });
-  });
+  // Load Natasha GLB - keep original materials
+  new THREE.GLTFLoader().load(
+    "src/Natasha.glb",
+    (gltf) => {
+      natashaModel = gltf.scene;
+
+      // Ensure all materials in Natasha model work with our scene
+      natashaModel.traverse((child) => {
+        if (child.isMesh && child.material) {
+          child.material.envMap = hdrEquirect;
+          child.material.needsUpdate = true;
+        }
+      });
+
+      scene.add(natashaModel);
+      console.log("Natasha model loaded and added to scene", natashaModel);
+    },
+    undefined,
+    (err) => {
+      console.error("Failed to load Natasha.glb", err);
+    },
+  );
 
   // GUI
   // ---
@@ -162,6 +228,7 @@ const sketch = ({ context, canvas, width, height }) => {
 
   gui.add(options, "enableRotation").onChange(() => {
     if (mesh) mesh.rotation.set(0, 0, 0);
+    if (natashaModel) natashaModel.rotation.set(0, 0, 0);
   });
 
   gui.addColor(options, "color").onChange((val) => {
@@ -248,15 +315,21 @@ const sketch = ({ context, canvas, width, height }) => {
     const rotateX = (deltaTime / ROTATE_TIME) * Math.PI * 2;
     const rotateY = (deltaTime / ROTATE_TIME) * Math.PI * 2;
 
-    if (options.enableRotation && mesh) {
-      mesh.rotateOnWorldAxis(xAxis, rotateX);
-      mesh.rotateOnWorldAxis(yAxis, rotateY);
+    if (options.enableRotation) {
+      if (mesh) {
+        mesh.rotateOnWorldAxis(xAxis, rotateX);
+        mesh.rotateOnWorldAxis(yAxis, rotateY);
+      }
+      if (natashaModel) {
+        natashaModel.rotateOnWorldAxis(xAxis, rotateX);
+        natashaModel.rotateOnWorldAxis(yAxis, rotateY);
+      }
     }
 
     if (options.enableSwoopingCamera) {
-      camera.position.x = Math.sin((time / 10) * Math.PI * 2) * 2;
-      camera.position.y = Math.cos((time / 10) * Math.PI * 2) * 2;
-      camera.position.z = 4;
+      camera.position.x = Math.sin((time / 10) * Math.PI * 2) * 3;
+      camera.position.y = Math.cos((time / 10) * Math.PI * 2) * 3;
+      camera.position.z = 8;
       camera.lookAt(scene.position);
     }
   };
@@ -293,7 +366,21 @@ const sketch = ({ context, canvas, width, height }) => {
       stats.end();
     },
     unload() {
-      mesh.geometry.dispose();
+      if (mesh && mesh.geometry) mesh.geometry.dispose();
+      if (natashaModel) {
+        natashaModel.traverse((child) => {
+          if (child.isMesh) {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+              if (Array.isArray(child.material)) {
+                child.material.forEach((mat) => mat.dispose());
+              } else {
+                child.material.dispose();
+              }
+            }
+          }
+        });
+      }
       material.dispose();
       hdrEquirect.dispose();
       controls.dispose();
