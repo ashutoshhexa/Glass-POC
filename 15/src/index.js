@@ -8,7 +8,6 @@ global.THREE = THREE;
 // Import extra THREE plugins
 require("three/examples/js/controls/OrbitControls");
 require("three/examples/js/geometries/RoundedBoxGeometry.js");
-require("three/examples/js/loaders/GLTFLoader.js");
 require("three/examples/js/loaders/RGBELoader.js");
 require("three/examples/js/postprocessing/EffectComposer.js");
 require("three/examples/js/postprocessing/RenderPass.js");
@@ -127,30 +126,10 @@ const sketch = ({ context, canvas, width, height }) => {
     // attenuationDistance: options.attenuationDistance,
   });
 
-  let mesh = null;
-
-  // Load dragon GLTF model
-  new THREE.GLTFLoader().load("src/dragon.glb", (gltf) => {
-    const dragon = gltf.scene.children.find((mesh) => mesh.name === "Dragon");
-
-    // Just copy the geometry from the loaded model
-    const geometry = dragon.geometry.clone();
-
-    // Adjust geometry to suit our scene
-    geometry.rotateX(Math.PI / 2);
-    geometry.translate(0, -4, 0);
-
-    // Create a new mesh and place it in the scene
-    mesh = new THREE.Mesh(geometry, material);
-    mesh.scale.set(0.25, 0.25, 0.25);
-    scene.add(mesh);
-
-    // Discard the loaded model
-    gltf.scene.children.forEach((child) => {
-      child.geometry.dispose();
-      child.material.dispose();
-    });
-  });
+  const glassGeometry = new THREE.PlaneGeometry(5, 5);
+  const mesh = new THREE.Mesh(glassGeometry, material);
+  mesh.position.set(0, 0, 0);
+  scene.add(mesh);
 
   // GUI
   // ---
@@ -293,7 +272,7 @@ const sketch = ({ context, canvas, width, height }) => {
       stats.end();
     },
     unload() {
-      mesh.geometry.dispose();
+      glassGeometry.dispose();
       material.dispose();
       hdrEquirect.dispose();
       controls.dispose();
